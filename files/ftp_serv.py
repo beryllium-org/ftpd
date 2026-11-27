@@ -1,6 +1,7 @@
 import wifi
 from socketpool import SocketPool
 from supervisor import reload
+from time import monotonic
 
 from sys import path as syspath
 
@@ -37,7 +38,19 @@ pool = SocketPool(wifi.radio)
 ftps = ftp(pool, str(wifi.radio.ipv4_address), verbose=True)
 print("Starting Beryllium OS ftp server..")
 try:
-    ftps.serve_till_quit()
+    # Exit only after 3s of no client. gvfs (Nautilus) drops its connection
+    # while showing the credential dialog and reconnects right after: without
+    # this grace window the reload would land on top of that reconnect.
+    last_disconnect = None
+    while True:
+        if ftps.poll():
+            last_disconnect = monotonic()
+        if (
+            last_disconnect is not None
+            and not ftps.connected
+            and monotonic() - last_disconnect > 3
+        ):
+            break
 except KeyboardInterrupt:
     pass
 finally:
